@@ -1,0 +1,365 @@
+import SwiftUI
+
+/// ホーム・モード選択画面および計測フロー全体のルートコンテナ
+struct HomeView: View {
+    @StateObject private var engine = PolygraphEngine()
+    @StateObject private var packStore = QuestionPackStore()
+    @ObservedObject private var adManager = AdManager.shared
+
+    @State private var selectedQuestionText: String = ""
+    @State private var selectedPack: QuestionPackType = .basic
+    @State private var isShowingQuestionPicker = false
+    @State private var isShowingCustomQuestionAlert = false
+    @State private var customQuestionDraft = ""
+
+    /// 公開プライバシーポリシーURL（公開後に実URLへ設定）
+    private static let privacyPolicyURL = URL(string: "https://doronkonarunaru.github.io/truthscan/privacy-policy.html")!
+
+    var body: some View {
+        Group {
+            switch engine.phase {
+            case .idle:
+                homeContent
+            case .waitingForFinger, .calibrating:
+                CalibrationView(engine: engine) {
+                    engine.cancelAll()
+                }
+            case .interrogating:
+                InterrogationView(
+                    engine: engine,
+                    questionText: selectedQuestionText,
+                    isSpicyMode: packStore.isSpicyModeEnabled
+                ) {
+                    engine.cancelAll()
+                }
+            case .completed:
+                if let result = engine.lastResult {
+                    ResultView(
+                        result: result,
+                        onRetry: {
+                            startNextQuestion()
+                        },
+                        onHome: {
+                            engine.cancelAll()
+                        }
+                    )
+                } else {
+                    homeContent
+                }
+            case .safetyStopped:
+                homeContent
+            }
+        }
+        .alert(String(localized: "safety.alert.title"), isPresented: safetyAlertBinding) {
+            Button(String(localized: "common.ok")) {
+                engine.cancelAll()
+            }
+        } message: {
+            Text(String(localized: "safety.alert.message"))
+        }
+        .alert(String(localized: "home.custom_question.title"), isPresented: $isShowingCustomQuestionAlert) {
+            TextField(String(localized: "home.custom_question.placeholder"), text: $customQuestionDraft)
+            Button(String(localized: "common.start")) {
+                let trimmed = customQuestionDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                let question = trimmed.isEmpty ? String(localized: "home.freetalk.default_question") : trimmed
+                startMeasurement(questionText: question, pack: .basic)
+            }
+            Button(String(localized: "common.cancel"), role: .cancel) {}
+        } message: {
+            Text(String(localized: "home.custom_question.message"))
+        }
+        .sheet(isPresented: $isShowingQuestionPicker) {
+            QuestionPickerSheet(
+                pack: selectedPack,
+                questions: packStore.questions(for: selectedPack)
+            ) { chosen in
+                isShowingQuestionPicker = false
+                startMeasurement(questionText: chosen.text, pack: selectedPack)
+            }
+        }
+    }
+
+    private var safetyAlertBinding: Binding<Bool> {
+        Binding(
+            get: { engine.phase == .safetyStopped },
+            set: { newValue in
+                if !newValue {
+                    engine.cancelAll()
+                }
+            }
+        )
+    }
+
+    private var homeContent: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(spacing: 20) {
+                        headerHero
+
+                        // すぐ計測する（フリートーク）
+                        VStack(spacing: 10) {
+                            Button {
+                                startMeasurement(
+                                    questionText: String(localized: "home.freetalk.default_question"),
+                                    pack: .basic
+                                )
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "waveform.path.ecg")
+                                        .font(.title2)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(String(localized: "home.quick_start.title"))
+                                            .font(.headline)
+                                        Text(String(localized: "home.quick_start.subtitle"))
+                                            .font(.caption)
+                                            .opacity(0.9)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.subheadline.bold())
+                                }
+                                .padding()
+                                .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.green)
+
+                            Button {
+                                customQuestionDraft = ""
+                                isShowingCustomQuestionAlert = true
+                            } label: {
+                                Label(String(localized: "home.custom_question.button"), systemImage: "square.and.pencil")
+                                    .font(.subheadline.weight(.medium))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        .padding(.horizontal)
+
+                        // お題パックから選ぶ
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(String(localized: "home.packs.section_title"))
+                                .font(.headline)
+                                .padding(.horizontal)
+
+                            ForEach(QuestionPackType.allCases) { pack in
+                                packCard(for: pack)
+                            }
+                        }
+
+                        // 辛口判定モード（リワード解放）
+                        spicyModeCard
+                            .padding(.horizontal)
+
+                        // 免責事項 & プライバシー設定フッター
+                        footerSection
+                            .padding(.horizontal)
+                            .padding(.bottom, 12)
+                    }
+                    .padding(.top, 12)
+                }
+
+                AdBannerView()
+                    .background(Color(.systemBackground))
+            }
+            .navigationTitle(String(localized: "app.name"))
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private var headerHero: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                Circle()
+                    .fill(Color.green.opacity(0.18))
+                    .frame(width: 56, height: 56)
+                Image(systemName: "waveform.path.ecg.rectangle.fill")
+                    .font(.title)
+                    .foregroundStyle(.green)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(String(localized: "home.hero.title"))
+                    .font(.headline)
+                Text(String(localized: "home.hero.subtitle"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding()
+        .background(Color(.secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal)
+    }
+
+    private func packCard(for pack: QuestionPackType) -> some View {
+        let isUnlocked = packStore.isUnlocked(pack)
+        return HStack(spacing: 14) {
+            Image(systemName: pack.iconName)
+                .font(.title2)
+                .foregroundStyle(isUnlocked ? .green : .orange)
+                .frame(width: 40)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(pack.title)
+                    .font(.subheadline.bold())
+                Text(pack.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            if isUnlocked {
+                HStack(spacing: 8) {
+                    Button(String(localized: "home.pack.list_button")) {
+                        selectedPack = pack
+                        isShowingQuestionPicker = true
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button(String(localized: "home.pack.random_button")) {
+                        let q = packStore.randomQuestion(from: pack)?.text
+                            ?? String(localized: "home.freetalk.default_question")
+                        startMeasurement(questionText: q, pack: pack)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.green)
+                    .controlSize(.small)
+                }
+            } else {
+                Button {
+                    adManager.showRewardedAd {
+                        packStore.unlockPack(pack)
+                    }
+                } label: {
+                    Label(String(localized: "home.reward.unlock_button"), systemImage: "play.rectangle.fill")
+                        .font(.caption.bold())
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.orange)
+                .controlSize(.small)
+            }
+        }
+        .padding()
+        .background(Color(.secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal)
+    }
+
+    private var spicyModeCard: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "flame.fill")
+                .font(.title2)
+                .foregroundStyle(.red)
+                .frame(width: 40)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(String(localized: "mode.spicy.title"))
+                    .font(.subheadline.bold())
+                Text(String(localized: "mode.spicy.subtitle"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            if packStore.isSpicyModeUnlocked {
+                Toggle("", isOn: $packStore.isSpicyModeEnabled)
+                    .labelsHidden()
+                    .tint(.red)
+            } else {
+                Button {
+                    adManager.showRewardedAd {
+                        packStore.unlockSpicyMode()
+                    }
+                } label: {
+                    Label(String(localized: "home.reward.unlock_button"), systemImage: "play.rectangle.fill")
+                        .font(.caption.bold())
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+                .controlSize(.small)
+            }
+        }
+        .padding()
+        .background(Color(.secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var footerSection: some View {
+        VStack(spacing: 8) {
+            Text(String(localized: "home.disclaimer.footer"))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+
+            HStack(spacing: 16) {
+                Link(String(localized: "home.privacy_policy"), destination: Self.privacyPolicyURL)
+                    .font(.caption2)
+
+                if adManager.isPrivacyOptionsRequired {
+                    Button(String(localized: "home.privacy_settings")) {
+                        adManager.presentPrivacyOptionsForm()
+                    }
+                    .font(.caption2)
+                }
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    private func startMeasurement(questionText: String, pack: QuestionPackType) {
+        selectedPack = pack
+        selectedQuestionText = questionText
+        engine.startCalibration(
+            questionText: questionText,
+            isSpicyMode: packStore.isSpicyModeEnabled
+        )
+    }
+
+    private func startNextQuestion() {
+        let nextQ = packStore.randomQuestion(from: selectedPack)?.text
+            ?? selectedQuestionText
+        startMeasurement(questionText: nextQ, pack: selectedPack)
+    }
+}
+
+/// お題リスト選択シート
+private struct QuestionPickerSheet: View {
+    let pack: QuestionPackType
+    let questions: [PolygraphQuestion]
+    let onSelect: (PolygraphQuestion) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List(questions) { question in
+                Button {
+                    onSelect(question)
+                } label: {
+                    HStack {
+                        Text(question.text)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: "play.circle.fill")
+                            .foregroundStyle(.green)
+                    }
+                }
+            }
+            .navigationTitle(pack.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "common.close")) {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,51 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "CFBundleDisplayName" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "TruthScan" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "嘘発見器" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "测谎仪" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "測謊儀" } }
+      }
+    },
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Used to measure fingertip pulse wave variations using the rear camera and flashlight for this party game." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "パーティーゲーム演出のため、背面カメラとライトで指先の脈波の揺らぎを計測します。" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "用于通过后置摄像头和闪光灯检测指尖脉搏波动，作为派对游戏娱乐判定。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "用於透過後置相機與閃光燈偵測指尖脈搏波動，作為派對遊戲娛樂判定。" } }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Used to analyze voice volume fluctuations during party game questions." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "質問への回答時の声の音量変化を検出し、動揺度演出に使用します。" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "用于分析回答问题时的声音波动。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "用於分析回答問題時的聲音波動。" } }
+      }
+    },
+    "NSMotionUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Used to detect subtle hand tremors as part of the polygraph-style party game." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "指先の微細な震えを検出し、動揺度スコアの演出に使用します。" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "用于检测手指微颤，增强派对游戏体验。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "用於檢測手指微顫，增強派對遊戲體驗。" } }
+      }
+    },
+    "NSUserTrackingUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Used to deliver relevant ads in the free version of the app." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "無料版アプリ内で適切な広告を表示するために使用します。" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "用于在免费版应用中展示更相关的广告。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "用於在免費版應用程式中顯示更相關的廣告。" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}
