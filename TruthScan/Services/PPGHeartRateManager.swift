@@ -252,6 +252,9 @@ final class PPGHeartRateManager: NSObject, ObservableObject {
         videoQueue.async { [weak self] in
             guard let self else { return }
             self.session.beginConfiguration()
+            // 画面収録やマイク(AVAudioEngine)とのオーディオセッション競合でカメラが中断されるのを防ぐ
+            self.session.usesApplicationAudioSession = false
+            self.session.automaticallyConfiguresApplicationAudioSession = false
             if self.session.canSetSessionPreset(.cif352x288) {
                 self.session.sessionPreset = .cif352x288
             } else {
@@ -351,7 +354,25 @@ final class PPGHeartRateManager: NSObject, ObservableObject {
                     self.logger.warning("安全装置作動: トーチ点灯上限(\(Self.maxTorchDurationSeconds)秒)に達したため自動停止します")
                     self.didTriggerSafetyStop = true
                     self.stopMonitoring()
+                    return
                 }
+
+                // 画面収録開始などで一時的にトーチが消えた場合の自動復帰
+                #if !targetEnvironment(simulator)
+                if let device = self.activeDevice, device.hasTorch, device.torchMode == .off {
+                    self.videoQueue.async {
+                        do {
+                            try device.lockForConfiguration()
+                            if device.isTorchModeSupported(.on) {
+                                try device.setTorchModeOn(level: 0.65)
+                            }
+                            device.unlockForConfiguration()
+                        } catch {
+                            self.logger.error("トーチ再点灯エラー: \(error.localizedDescription, privacy: .public)")
+                        }
+                    }
+                }
+                #endif
             }
         }
     }
