@@ -127,6 +127,12 @@ final class PPGHeartRateManager: NSObject, ObservableObject {
     @Published private(set) var remainingTorchSeconds: Int = 45
     @Published private(set) var errorMessage: String?
 
+    /// プレビュー表示用にキャプチャセッションを公開
+    var captureSession: AVCaptureSession { session }
+
+    /// 最新の赤チャンネル平均値（デバッグ・視認用）
+    @Published private(set) var debugRedRatio: Double = 0.0
+
     /// 低温やけど防止のための最大連続トーチ点灯時間（秒）
     static let maxTorchDurationSeconds: TimeInterval = 45.0
 
@@ -141,7 +147,20 @@ final class PPGHeartRateManager: NSObject, ObservableObject {
     private var simulatorTimer: Timer?
     private var simulatorElapsed: Double = 0.0
     private var isRunning = false
+    private var consecutiveDetectedFrames = 0
+    private var consecutiveLostFrames = 0
     private var observers: [NSObjectProtocol] = []
+
+    /// RGB平均値から指先がカメラ・ライトを覆っているかを判定する（テスト対象）
+    nonisolated static func detectFinger(meanRed: Double, meanGreen: Double, meanBlue: Double) -> Bool {
+        // 1. 標準的な指先透過光（赤〜オレンジ系）
+        let standardRed = meanRed > 70.0 && meanRed > meanGreen * 1.22 && meanRed > meanBlue * 1.22
+        // 2. 指が強く密着して暗めの赤になっている状態
+        let deepRed = meanRed > 35.0 && meanGreen < 40.0 && meanBlue < 40.0 && meanRed > meanGreen * 1.35
+        // 3. トーチ反射で赤チャンネルが飽和気味（白飛び寸前の明るい赤〜ピンク）
+        let brightRed = meanRed > 180.0 && (meanRed - meanGreen) > 25.0 && (meanRed - meanBlue) > 25.0
+        return standardRed || deepRed || brightRed
+    }
 
     override init() {
         super.init()
@@ -224,6 +243,8 @@ final class PPGHeartRateManager: NSObject, ObservableObject {
     /// 背面広角カメラとトーチのセットアップを行う
     private func configureAndStartCapture() {
         isRunning = true
+        consecutiveDetectedFrames = 0
+        consecutiveLostFrames = 0
         torchStartTime = Date()
         remainingTorchSeconds = Int(Self.maxTorchDurationSeconds)
         startSafetyTimer()
@@ -231,7 +252,11 @@ final class PPGHeartRateManager: NSObject, ObservableObject {
         videoQueue.async { [weak self] in
             guard let self else { return }
             self.session.beginConfiguration()
-            self.session.sessionPreset = .low
+            if self.session.canSetSessionPreset(.cif352x288) {
+                self.session.sessionPreset = .cif352x288
+            } else {
+                self.session.sessionPreset = .low
+            }
 
             // 既存の入出力をクリア
             for input in self.session.inputs {
@@ -242,11 +267,11 @@ final class PPGHeartRateManager: NSObject, ObservableObject {
             }
 
             guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
+                self.session.commitConfiguration()
                 Task { @MainActor in
                     self.errorMessage = String(localized: "error.camera.unavailable")
                     self.stopMonitoring()
                 }
-                self.session.commitConfiguration()
                 return
             }
 
@@ -270,23 +295,44 @@ final class PPGHeartRateManager: NSObject, ObservableObject {
                 }
 
                 self.session.commitConfiguration()
-                self.session.startRunning()
-
-                // 30fps固定・低〜中出力トーチ点灯（低温やけど対策）
-                try device.lockForConfiguration()
-                device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 30)
-                device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: 30)
-                if device.hasTorch && device.isTorchModeSupported(.on) {
-                    try device.setTorchModeOn(level: 0.35)
-                }
-                device.unlockForConfiguration()
             } catch {
-                self.logger.error("カメラ起動エラー: \(error.localizedDescription, privacy: .public)")
                 self.session.commitConfiguration()
+                self.logger.error("カメラ入出力構成エラー: \(error.localizedDescription, privacy: .public)")
                 Task { @MainActor in
                     self.errorMessage = String(localized: "error.camera.unavailable")
                     self.stopMonitoring()
                 }
+                return
+            }
+
+            self.session.startRunning()
+
+            // トーチ点灯・フレームレート設定はセッション開始後に独立して適用する
+            do {
+                try device.lockForConfiguration()
+                defer { device.unlockForConfiguration() }
+
+                // サポート範囲内であれば 30fps に設定
+                let desiredDuration = CMTime(value: 1, timescale: 30)
+                let supports30fps = device.activeFormat.videoSupportedFrameRateRanges.contains {
+                    $0.minFrameRate <= 30.0 && 30.0 <= $0.maxFrameRate
+                }
+                if supports30fps {
+                    device.activeVideoMinFrameDuration = desiredDuration
+                    device.activeVideoMaxFrameDuration = desiredDuration
+                }
+
+                // 自動ホワイトバランスによる赤み打ち消しを防ぐため可能なら固定
+                if device.isWhiteBalanceModeSupported(.locked) {
+                    device.whiteBalanceMode = .locked
+                }
+
+                // 十分な透過光を得つつ発熱を抑える中出力トーチ点灯（45秒自動消灯あり）
+                if device.hasTorch && device.isTorchModeSupported(.on) {
+                    try device.setTorchModeOn(level: 0.65)
+                }
+            } catch {
+                self.logger.error("カメラ・トーチ設定警告: \(error.localizedDescription, privacy: .public)")
             }
         }
     }
@@ -394,14 +440,31 @@ extension PPGHeartRateManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         let meanGreen = greenSum / sampleCount
         let meanBlue = blueSum / sampleCount
 
-        // 指先検知判定（赤が支配的で十分な輝度がある状態）
-        let fingerPresent = meanRed > 140.0 && meanRed > meanGreen * 1.55 && meanRed > meanBlue * 1.55
+        // 指先検知判定（実機の自動露出・ホワイトバランス変動を考慮した条件）
+        let rawFingerPresent = Self.detectFinger(meanRed: meanRed, meanGreen: meanGreen, meanBlue: meanBlue)
+        let redRatio = meanRed / max(1.0, (meanGreen + meanBlue) * 0.5)
         let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
 
         Task { @MainActor [weak self] in
             guard let self, self.isRunning else { return }
-            self.isFingerDetected = fingerPresent
-            if fingerPresent {
+            self.debugRedRatio = redRatio
+
+            // 一瞬のブレで検知が途切れないようヒステリシスを適用
+            if rawFingerPresent {
+                self.consecutiveDetectedFrames += 1
+                self.consecutiveLostFrames = 0
+                if self.consecutiveDetectedFrames >= 3 {
+                    self.isFingerDetected = true
+                }
+            } else {
+                self.consecutiveLostFrames += 1
+                self.consecutiveDetectedFrames = 0
+                if self.consecutiveLostFrames >= 8 {
+                    self.isFingerDetected = false
+                }
+            }
+
+            if self.isFingerDetected {
                 let result = self.processor.appendSample(redAverage: meanRed, timestamp: timestamp)
                 self.latestFilteredWave = result.filteredValue
                 self.currentBPM = result.bpm

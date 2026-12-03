@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import UIKit
 
@@ -35,10 +36,17 @@ struct CalibrationView: View {
 
             Spacer(minLength: 4)
 
-            // 指先ガイド＋カウントダウンリング
+            // 指先ガイド＋ライブカメラ確認窓＋カウントダウンリング
             ZStack {
+                #if !targetEnvironment(simulator)
+                CameraPreviewCircle(session: engine.ppgManager.captureSession)
+                    .frame(width: 132, height: 132)
+                    .clipShape(Circle())
+                    .opacity(0.45)
+                #endif
+
                 Circle()
-                    .stroke(Color.secondary.opacity(0.2), lineWidth: 10)
+                    .stroke(Color.secondary.opacity(0.25), lineWidth: 10)
                     .frame(width: 150, height: 150)
 
                 Circle()
@@ -118,5 +126,28 @@ struct CalibrationView: View {
         .onAppear {
             pulseAnimation = true
         }
+    }
+}
+
+/// 指先位置合わせ用の小型カメラプレビュービュー
+private struct CameraPreviewCircle: UIViewRepresentable {
+    let session: AVCaptureSession
+
+    func makeUIView(context: Context) -> PreviewUIView {
+        let view = PreviewUIView()
+        view.previewLayer.session = session
+        view.previewLayer.videoGravity = .resizeAspectFill
+        return view
+    }
+
+    func updateUIView(_ uiView: PreviewUIView, context: Context) {
+        if uiView.previewLayer.session !== session {
+            uiView.previewLayer.session = session
+        }
+    }
+
+    final class PreviewUIView: UIView {
+        override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+        var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
     }
 }

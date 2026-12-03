@@ -82,4 +82,17 @@ final class PolygraphEngineTests: XCTestCase {
         XCTAssertEqual(store.questions(for: .party).count, 15)
         XCTAssertLessThanOrEqual(PPGHeartRateManager.maxTorchDurationSeconds, 60.0)
     }
+
+    func testFingerDetectionThresholds() {
+        // 標準的な赤透過光
+        XCTAssertTrue(PPGHeartRateManager.detectFinger(meanRed: 150, meanGreen: 60, meanBlue: 50))
+        // 指が密着してやや暗めの赤
+        XCTAssertTrue(PPGHeartRateManager.detectFinger(meanRed: 55, meanGreen: 20, meanBlue: 18))
+        // トーチ反射で明るめの赤〜ピンク
+        XCTAssertTrue(PPGHeartRateManager.detectFinger(meanRed: 220, meanGreen: 175, meanBlue: 170))
+        // 通常の室内映像（グレー・白系）は未検知
+        XCTAssertFalse(PPGHeartRateManager.detectFinger(meanRed: 120, meanGreen: 118, meanBlue: 115))
+        // 真っ暗（指なし・レンズ蓋など）は未検知
+        XCTAssertFalse(PPGHeartRateManager.detectFinger(meanRed: 10, meanGreen: 10, meanBlue: 10))
+    }
 }
