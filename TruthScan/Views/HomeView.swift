@@ -14,8 +14,8 @@ struct HomeView: View {
     @State private var isShowingCustomQuestionAlert = false
     @State private var customQuestionDraft = ""
 
-    /// 公開プライバシーポリシーURL（公開後に実URLへ設定）
-    private static let privacyPolicyURL = URL(string: "https://doronkonarunaru.github.io/truthscan/privacy-policy.html")!
+    /// 公開プライバシーポリシーURL
+    private static let privacyPolicyURL = URL(string: "https://naritamasayuki.github.io/truthscan/privacy-policy.html")!
 
     var body: some View {
         Group {
