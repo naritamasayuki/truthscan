@@ -15,6 +15,11 @@ final class PolygraphEngine: ObservableObject {
     @Published private(set) var currentAgitationScore: Int = 0
     @Published private(set) var baseline: BaselineMetrics = .empty
     @Published private(set) var lastResult: PolygraphResult?
+    @Published var isSoundMuted: Bool = UserDefaults.standard.bool(forKey: "truthscan.isSoundMuted") {
+        didSet {
+            UserDefaults.standard.set(isSoundMuted, forKey: "truthscan.isSoundMuted")
+        }
+    }
 
     /// キャリブレーション秒数
     static let calibrationDuration: TimeInterval = 5.0
@@ -302,7 +307,9 @@ final class PolygraphEngine: ObservableObject {
             lastFeedbackTick = secTick
             let style: UIImpactFeedbackGenerator.FeedbackStyle = score >= 70 ? .heavy : (score >= 35 ? .medium : .light)
             UIImpactFeedbackGenerator(style: style).impactOccurred()
-            AudioServicesPlaySystemSound(1104)
+            if !isSoundMuted {
+                AudioServicesPlaySystemSound(1104)
+            }
         }
 
         if intTime >= Self.interrogationMaxDuration {
@@ -362,13 +369,13 @@ final class PolygraphEngine: ObservableObject {
         switch rank {
         case .white:
             generator.notificationOccurred(.success)
-            AudioServicesPlaySystemSound(1025)
+            if !isSoundMuted { AudioServicesPlaySystemSound(1025) }
         case .gray:
             generator.notificationOccurred(.warning)
-            AudioServicesPlaySystemSound(1005)
+            if !isSoundMuted { AudioServicesPlaySystemSound(1005) }
         case .black:
             generator.notificationOccurred(.error)
-            AudioServicesPlaySystemSound(1006)
+            if !isSoundMuted { AudioServicesPlaySystemSound(1006) }
         }
     }
 }

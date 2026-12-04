@@ -95,4 +95,64 @@ final class PolygraphEngineTests: XCTestCase {
         // 真っ暗（指なし・レンズ蓋など）は未検知
         XCTAssertFalse(PPGHeartRateManager.detectFinger(meanRed: 10, meanGreen: 10, meanBlue: 10))
     }
+
+    @MainActor
+    func testHistoryStoreRankingAndClear() {
+        let suiteName = "truthscan.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = HistoryStore(defaults: defaults)
+        let lowResult = PolygraphResult(
+            questionText: "Q1",
+            agitationScore: 22,
+            rank: .white,
+            baselineBPM: 70,
+            interrogationBPM: 72,
+            motionDeltaScore: 0.01,
+            voiceDeltaScore: 0.01,
+            baselineWaveform: [],
+            interrogationWaveform: [],
+            isSpicyMode: false,
+            measuredAt: Date()
+        )
+        let highResult = PolygraphResult(
+            questionText: "Q2",
+            agitationScore: 88,
+            rank: .black,
+            baselineBPM: 70,
+            interrogationBPM: 98,
+            motionDeltaScore: 0.2,
+            voiceDeltaScore: 0.3,
+            baselineWaveform: [],
+            interrogationWaveform: [],
+            isSpicyMode: true,
+            measuredAt: Date()
+        )
+
+        let rec1 = store.addResult(lowResult, playerName: "Alice")
+        _ = store.addResult(highResult, playerName: "Bob")
+
+        XCTAssertEqual(store.records.count, 2)
+        XCTAssertEqual(store.rankedRecords.first?.playerName, "Bob")
+        XCTAssertEqual(store.rankedRecords.last?.playerName, "Alice")
+
+        store.updatePlayerName(id: rec1.id, name: "AliceUpdated")
+        XCTAssertEqual(store.rankedRecords.last?.playerName, "AliceUpdated")
+
+        store.clearAll()
+        XCTAssertTrue(store.records.isEmpty)
+    }
+
+    func testAffiliateURLGenerationByLocale() {
+        let jpURL = AffiliateHelper.partyGoodsURL(locale: Locale(identifier: "ja_JP"))
+        XCTAssertNotNil(jpURL)
+        XCTAssertEqual(jpURL?.host, "www.amazon.co.jp")
+        XCTAssertTrue(jpURL?.absoluteString.contains("tag=shirokumacamp-22") == true)
+
+        let usURL = AffiliateHelper.partyGoodsURL(locale: Locale(identifier: "en_US"))
+        XCTAssertNotNil(usURL)
+        XCTAssertEqual(usURL?.host, "www.amazon.com")
+        XCTAssertFalse(usURL?.absoluteString.contains("shirokumacamp-22") == true)
+    }
 }

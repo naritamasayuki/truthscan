@@ -9,6 +9,9 @@ struct ResultView: View {
     @State private var stampScale: CGFloat = 2.4
     @State private var stampOpacity: Double = 0.0
     @State private var renderedShareImage: UIImage?
+    @State private var savedRecordID: UUID?
+    @State private var isShowingNameAlert = false
+    @State private var playerNameDraft = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -44,6 +47,17 @@ struct ResultView: View {
 
                     // アクションボタン群
                     VStack(spacing: 12) {
+                        Button {
+                            isShowingNameAlert = true
+                        } label: {
+                            Label(String(localized: "result.save_player_name"), systemImage: "trophy.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.orange)
+
                         if let renderedShareImage {
                             let sharePreview = SharePreview(
                                 String(localized: "result.share.title"),
@@ -82,6 +96,32 @@ struct ResultView: View {
                                 .padding(.vertical, 10)
                         }
                         .buttonStyle(.bordered)
+
+                        // Amazon アソシエイトおすすめ導線（PR表記付き）
+                        if let affiliateURL = AffiliateHelper.partyGoodsURL() {
+                            Link(destination: affiliateURL) {
+                                HStack(spacing: 10) {
+                                    Text("PR")
+                                        .font(.caption2.bold())
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.orange.opacity(0.2))
+                                        .foregroundStyle(.orange)
+                                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                                    Text(String(localized: "affiliate.party_goods.title"))
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Image(systemName: "arrow.up.right.square")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(12)
+                                .background(Color(.secondarySystemBackground))
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                            }
+                        }
                     }
                     .padding(.horizontal)
                     .padding(.bottom, 12)
@@ -96,8 +136,24 @@ struct ResultView: View {
                 stampScale = 1.0
                 stampOpacity = 1.0
             }
+            if savedRecordID == nil {
+                let record = HistoryStore.shared.addResult(result)
+                savedRecordID = record.id
+                playerNameDraft = record.playerName
+            }
             renderShareCardImage()
             AdManager.shared.showInterstitialIfEligible()
+        }
+        .alert(String(localized: "result.player_name.title"), isPresented: $isShowingNameAlert) {
+            TextField(String(localized: "result.player_name.placeholder"), text: $playerNameDraft)
+            Button(String(localized: "common.ok")) {
+                if let savedRecordID {
+                    HistoryStore.shared.updatePlayerName(id: savedRecordID, name: playerNameDraft)
+                }
+            }
+            Button(String(localized: "common.cancel"), role: .cancel) {}
+        } message: {
+            Text(String(localized: "result.player_name.message"))
         }
     }
 

@@ -4,11 +4,13 @@ import SwiftUI
 struct HomeView: View {
     @StateObject private var engine = PolygraphEngine()
     @StateObject private var packStore = QuestionPackStore()
+    @ObservedObject private var historyStore = HistoryStore.shared
     @ObservedObject private var adManager = AdManager.shared
 
     @State private var selectedQuestionText: String = ""
     @State private var selectedPack: QuestionPackType = .basic
     @State private var isShowingQuestionPicker = false
+    @State private var isShowingHistorySheet = false
     @State private var isShowingCustomQuestionAlert = false
     @State private var customQuestionDraft = ""
 
@@ -76,6 +78,9 @@ struct HomeView: View {
                 isShowingQuestionPicker = false
                 startMeasurement(questionText: chosen.text, pack: selectedPack)
             }
+        }
+        .sheet(isPresented: $isShowingHistorySheet) {
+            HistoryView(historyStore: historyStore)
         }
     }
 
@@ -166,6 +171,26 @@ struct HomeView: View {
             }
             .navigationTitle(String(localized: "app.name"))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        isShowingHistorySheet = true
+                    } label: {
+                        Image(systemName: "trophy.fill")
+                            .foregroundStyle(.orange)
+                    }
+                    .accessibilityLabel(String(localized: "history.title"))
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        engine.isSoundMuted.toggle()
+                    } label: {
+                        Image(systemName: engine.isSoundMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                            .foregroundStyle(engine.isSoundMuted ? Color.secondary : Color.green)
+                    }
+                    .accessibilityLabel(String(localized: "home.sound_toggle"))
+                }
+            }
         }
     }
 
