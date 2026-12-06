@@ -8,6 +8,9 @@ struct TruthScanApp: App {
     var body: some Scene {
         WindowGroup {
             HomeView()
+                .task {
+                    await PurchaseManager.shared.start()
+                }
                 .onAppear {
                     if !hasAcceptedDisclaimer {
                         showDisclaimerModal = true

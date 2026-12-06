@@ -155,4 +155,26 @@ final class PolygraphEngineTests: XCTestCase {
         XCTAssertEqual(usURL?.host, "www.amazon.com")
         XCTAssertFalse(usURL?.absoluteString.contains("shirokumacamp-22") == true)
     }
+
+    @MainActor
+    func testPremiumUnlocksAllPacksAndPersistsState() {
+        let suiteName = "truthscan.purchase.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let manager = PurchaseManager(defaults: defaults)
+        XCTAssertFalse(manager.isPremium)
+
+        let packStore = QuestionPackStore()
+        XCTAssertTrue(packStore.isUnlocked(.couple, isPremium: true))
+        XCTAssertTrue(packStore.isUnlocked(.party, isPremium: true))
+        XCTAssertTrue(packStore.isSpicyModeAvailable(isPremium: true))
+
+        manager.setPremium(true)
+        XCTAssertTrue(manager.isPremium)
+
+        // 別インスタンスで再起動時のキャッシュ復元を検証
+        let reloaded = PurchaseManager(defaults: defaults)
+        XCTAssertTrue(reloaded.isPremium)
+    }
 }

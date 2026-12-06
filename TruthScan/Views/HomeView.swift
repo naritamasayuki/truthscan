@@ -6,11 +6,13 @@ struct HomeView: View {
     @StateObject private var packStore = QuestionPackStore()
     @ObservedObject private var historyStore = HistoryStore.shared
     @ObservedObject private var adManager = AdManager.shared
+    @ObservedObject private var purchaseManager = PurchaseManager.shared
 
     @State private var selectedQuestionText: String = ""
     @State private var selectedPack: QuestionPackType = .basic
     @State private var isShowingQuestionPicker = false
     @State private var isShowingHistorySheet = false
+    @State private var isShowingPremiumSheet = false
     @State private var isShowingCustomQuestionAlert = false
     @State private var customQuestionDraft = ""
 
@@ -81,6 +83,9 @@ struct HomeView: View {
         }
         .sheet(isPresented: $isShowingHistorySheet) {
             HistoryView(historyStore: historyStore)
+        }
+        .sheet(isPresented: $isShowingPremiumSheet) {
+            PremiumSheetView(purchaseManager: purchaseManager)
         }
     }
 
@@ -154,9 +159,15 @@ struct HomeView: View {
                             }
                         }
 
-                        // 辛口判定モード（リワード解放）
+                        // 辛口判定モード（リワードまたはプレミアム解放）
                         spicyModeCard
                             .padding(.horizontal)
+
+                        // 買い切りプレミアムプラン案内カード（未購入時のみ表示）
+                        if !purchaseManager.isPremium {
+                            premiumPromoCard
+                                .padding(.horizontal)
+                        }
 
                         // 免責事項 & プライバシー設定フッター
                         footerSection
@@ -182,13 +193,23 @@ struct HomeView: View {
                     .accessibilityLabel(String(localized: "history.title"))
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        engine.isSoundMuted.toggle()
-                    } label: {
-                        Image(systemName: engine.isSoundMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                            .foregroundStyle(engine.isSoundMuted ? Color.secondary : Color.green)
+                    HStack(spacing: 12) {
+                        Button {
+                            isShowingPremiumSheet = true
+                        } label: {
+                            Image(systemName: "crown.fill")
+                                .foregroundStyle(purchaseManager.isPremium ? Color.yellow : Color.orange)
+                        }
+                        .accessibilityLabel(String(localized: "premium.nav_title"))
+
+                        Button {
+                            engine.isSoundMuted.toggle()
+                        } label: {
+                            Image(systemName: engine.isSoundMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                                .foregroundStyle(engine.isSoundMuted ? Color.secondary : Color.green)
+                        }
+                        .accessibilityLabel(String(localized: "home.sound_toggle"))
                     }
-                    .accessibilityLabel(String(localized: "home.sound_toggle"))
                 }
             }
         }
@@ -221,7 +242,7 @@ struct HomeView: View {
     }
 
     private func packCard(for pack: QuestionPackType) -> some View {
-        let isUnlocked = packStore.isUnlocked(pack)
+        let isUnlocked = packStore.isUnlocked(pack, isPremium: purchaseManager.isPremium)
         return HStack(spacing: 14) {
             Image(systemName: pack.iconName)
                 .font(.title2)
@@ -293,7 +314,7 @@ struct HomeView: View {
 
             Spacer()
 
-            if packStore.isSpicyModeUnlocked {
+            if packStore.isSpicyModeAvailable(isPremium: purchaseManager.isPremium) {
                 Toggle("", isOn: $packStore.isSpicyModeEnabled)
                     .labelsHidden()
                     .tint(.red)
@@ -314,6 +335,49 @@ struct HomeView: View {
         .padding()
         .background(Color(.secondarySystemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var premiumPromoCard: some View {
+        Button {
+            isShowingPremiumSheet = true
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "crown.fill")
+                    .font(.title2)
+                    .foregroundStyle(.orange)
+                    .frame(width: 40)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(String(localized: "home.premium.card_title"))
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.primary)
+                    Text(String(localized: "home.premium.card_subtitle"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold())
+                    .foregroundStyle(.orange)
+            }
+            .padding()
+            .background(
+                LinearGradient(
+                    colors: [Color.orange.opacity(0.14), Color.yellow.opacity(0.08)],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(Color.orange.opacity(0.35), lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
     }
 
     private var footerSection: some View {

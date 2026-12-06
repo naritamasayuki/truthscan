@@ -68,9 +68,14 @@ final class QuestionPackStore: ObservableObject {
         loadUnlockState()
     }
 
-    /// 指定パックが利用可能か判定する
-    func isUnlocked(_ pack: QuestionPackType) -> Bool {
-        !pack.requiresRewardUnlock || unlockedPacks.contains(pack)
+    /// 指定パックが利用可能か判定する（プレミアム購入時は全パック解放）
+    func isUnlocked(_ pack: QuestionPackType, isPremium: Bool = false) -> Bool {
+        isPremium || !pack.requiresRewardUnlock || unlockedPacks.contains(pack)
+    }
+
+    /// 辛口判定モードが利用可能か判定する（プレミアム購入時は自動解放）
+    func isSpicyModeAvailable(isPremium: Bool = false) -> Bool {
+        isPremium || isSpicyModeUnlocked
     }
 
     /// リワード視聴後にパックを解放する

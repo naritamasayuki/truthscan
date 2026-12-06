@@ -101,8 +101,9 @@ final class AdManager: NSObject, ObservableObject {
         #endif
     }
 
-    /// 結果画面表示時のインタースティシャル頻度キャップ判定（3回に1回）
+    /// 結果画面表示時のインタースティシャル頻度キャップ判定（3回に1回、プレミアム購入時は非表示）
     func showInterstitialIfEligible() {
+        guard !PurchaseManager.shared.isPremium else { return }
         resultDisplayCount += 1
         guard resultDisplayCount % 3 == 0 else { return }
 
@@ -215,23 +216,27 @@ final class AdManager: NSObject, ObservableObject {
     }
 }
 
-/// SwiftUI 用バナー広告コンポーネント
+/// SwiftUI 用バナー広告コンポーネント（プレミアム購入時は自動的に非表示）
 struct AdBannerView: View {
+    @ObservedObject private var purchaseManager = PurchaseManager.shared
+
     var body: some View {
-        #if canImport(GoogleMobileAds)
-        AdMobBannerRepresentable(adUnitID: AdManager.bannerUnitID)
-            .frame(height: 50)
-            .frame(maxWidth: .infinity)
-        #else
-        RoundedRectangle(cornerRadius: 8)
-            .fill(Color.secondary.opacity(0.12))
-            .frame(height: 50)
-            .overlay(
-                Text("Ad Banner")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            )
-        #endif
+        if !purchaseManager.isPremium {
+            #if canImport(GoogleMobileAds)
+            AdMobBannerRepresentable(adUnitID: AdManager.bannerUnitID)
+                .frame(height: 50)
+                .frame(maxWidth: .infinity)
+            #else
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color.secondary.opacity(0.12))
+                .frame(height: 50)
+                .overlay(
+                    Text("Ad Banner")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                )
+            #endif
+        }
     }
 }
 
