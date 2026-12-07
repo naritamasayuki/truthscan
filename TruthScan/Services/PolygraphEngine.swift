@@ -70,8 +70,11 @@ final class PolygraphEngine: ObservableObject {
         resetBuffers()
 
         phase = .waitingForFinger
-        ppgManager.startMonitoring()
-        motionVoice.start()
+        // カメラ権限とマイク権限の初回ダイアログ競合を防ぐため、カメラ開始後にマイク・モーションを開始
+        ppgManager.startMonitoring { [weak self] in
+            guard let self, self.phase == .waitingForFinger || self.phase == .calibrating else { return }
+            self.motionVoice.start()
+        }
 
         samplingTimer?.invalidate()
         samplingTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 15.0, repeats: true) { [weak self] _ in

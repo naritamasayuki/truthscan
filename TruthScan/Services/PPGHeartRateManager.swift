@@ -146,7 +146,12 @@ final class PPGHeartRateManager: NSObject, ObservableObject {
     private var torchStartTime: Date?
     private var simulatorTimer: Timer?
     private var simulatorElapsed: Double = 0.0
+    /// 現在計測セッションが有効かどうか（テスト・状態確認用）
+    var isMonitoringActive: Bool { isRunning }
+
     private var isRunning = false
+    /// システム権限ダイアログ等の一時的な非アクティブ化前に計測中だったか
+    private var shouldResumeOnActive = false
     private var consecutiveDetectedFrames = 0
     private var consecutiveLostFrames = 0
     private var observers: [NSObjectProtocol] = []
@@ -174,25 +179,31 @@ final class PPGHeartRateManager: NSObject, ObservableObject {
     }
 
     /// カメラ権限を確認して計測セッションを開始する
-    func startMonitoring() {
-        guard !isRunning else { return }
+    func startMonitoring(onCameraReady: (() -> Void)? = nil) {
+        guard !isRunning else {
+            onCameraReady?()
+            return
+        }
         didTriggerSafetyStop = false
         errorMessage = nil
         processor.reset()
 
         #if targetEnvironment(simulator)
         startSimulatorDemoMode()
+        onCameraReady?()
         return
         #else
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             configureAndStartCapture()
+            onCameraReady?()
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 Task { @MainActor in
                     guard let self else { return }
                     if granted {
                         self.configureAndStartCapture()
+                        onCameraReady?()
                     } else {
                         self.permissionDenied = true
                         self.errorMessage = String(localized: "error.camera.denied")
@@ -212,6 +223,7 @@ final class PPGHeartRateManager: NSObject, ObservableObject {
     /// 計測セッションとトーチを安全に停止する
     func stopMonitoring() {
         isRunning = false
+        shouldResumeOnActive = false
         safetyTimer?.invalidate()
         safetyTimer = nil
         simulatorTimer?.invalidate()
@@ -357,18 +369,28 @@ final class PPGHeartRateManager: NSObject, ObservableObject {
                     return
                 }
 
-                // 画面収録開始などで一時的にトーチが消えた場合の自動復帰
+                // 画面収録開始やシステムダイアログ解除後にセッション・トーチが止まっていた場合の自動復帰
                 #if !targetEnvironment(simulator)
-                if let device = self.activeDevice, device.hasTorch, device.torchMode == .off {
-                    self.videoQueue.async {
-                        do {
-                            try device.lockForConfiguration()
-                            if device.isTorchModeSupported(.on) {
-                                try device.setTorchModeOn(level: 0.65)
+                if let device = self.activeDevice {
+                    let needsTorch = device.hasTorch && device.torchMode == .off
+                    let needsSession = !self.session.isRunning
+                    if needsTorch || needsSession {
+                        self.videoQueue.async { [weak self] in
+                            guard let self else { return }
+                            if !self.session.isRunning {
+                                self.session.startRunning()
                             }
-                            device.unlockForConfiguration()
-                        } catch {
-                            self.logger.error("トーチ再点灯エラー: \(error.localizedDescription, privacy: .public)")
+                            if device.hasTorch && device.torchMode == .off {
+                                do {
+                                    try device.lockForConfiguration()
+                                    if device.isTorchModeSupported(.on) {
+                                        try device.setTorchModeOn(level: 0.65)
+                                    }
+                                    device.unlockForConfiguration()
+                                } catch {
+                                    self.logger.error("トーチ再点灯エラー: \(error.localizedDescription, privacy: .public)")
+                                }
+                            }
                         }
                     }
                 }
@@ -403,10 +425,10 @@ final class PPGHeartRateManager: NSObject, ObservableObject {
         }
     }
 
-    /// アプリがバックグラウンドへ移行する際は即座にトーチを消灯する
+    /// アプリのバックグラウンド移行時は安全停止し、権限ダイアログ等の一時的な非アクティブ化では復帰時に自動再開する
     private func setupLifecycleObservers() {
-        let resignObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.willResignActiveNotification,
+        let backgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
@@ -414,7 +436,63 @@ final class PPGHeartRateManager: NSObject, ObservableObject {
                 self?.stopMonitoring()
             }
         }
+        observers.append(backgroundObserver)
+
+        let resignObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isRunning else { return }
+                self.shouldResumeOnActive = true
+                // 権限ダイアログ表示中などは一時的にトーチのみ消灯し、計測状態は維持する
+                #if !targetEnvironment(simulator)
+                let deviceToDim = self.activeDevice
+                self.videoQueue.async {
+                    if let device = deviceToDim, device.hasTorch, device.torchMode != .off {
+                        do {
+                            try device.lockForConfiguration()
+                            device.torchMode = .off
+                            device.unlockForConfiguration()
+                        } catch {}
+                    }
+                }
+                #endif
+            }
+        }
         observers.append(resignObserver)
+
+        let activeObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.shouldResumeOnActive else { return }
+                self.shouldResumeOnActive = false
+                guard self.isRunning else { return }
+                #if !targetEnvironment(simulator)
+                let deviceToResume = self.activeDevice
+                self.videoQueue.async { [weak self] in
+                    guard let self else { return }
+                    if !self.session.isRunning {
+                        self.session.startRunning()
+                    }
+                    if let device = deviceToResume, device.hasTorch, device.isTorchModeSupported(.on) {
+                        do {
+                            try device.lockForConfiguration()
+                            try device.setTorchModeOn(level: 0.65)
+                            device.unlockForConfiguration()
+                        } catch {
+                            self.logger.error("復帰時トーチ再点灯エラー: \(error.localizedDescription, privacy: .public)")
+                        }
+                    }
+                }
+                #endif
+            }
+        }
+        observers.append(activeObserver)
     }
 }
 

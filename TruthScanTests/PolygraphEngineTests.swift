@@ -177,4 +177,25 @@ final class PolygraphEngineTests: XCTestCase {
         let reloaded = PurchaseManager(defaults: defaults)
         XCTAssertTrue(reloaded.isPremium)
     }
+
+    @MainActor
+    func testPPGResignActiveKeepsMonitoringAndBackgroundStops() async {
+        let manager = PPGHeartRateManager()
+        manager.startMonitoring()
+        XCTAssertTrue(manager.isMonitoringActive)
+
+        // 権限ダイアログ等の willResignActive では計測状態が維持されること
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(manager.isMonitoringActive)
+
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(manager.isMonitoringActive)
+
+        // バックグラウンド移行では低温やけど防止のため必ず停止すること
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertFalse(manager.isMonitoringActive)
+    }
 }
