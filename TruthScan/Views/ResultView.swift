@@ -1,4 +1,5 @@
 import SwiftUI
+import StoreKit
 
 /// 判定結果画面（スタンプ演出・比較グラフ・画像シェア）
 struct ResultView: View {
@@ -6,6 +7,9 @@ struct ResultView: View {
     let onRetry: () -> Void
     let onHome: () -> Void
 
+    @Environment(\.requestReview) private var requestReview
+    @AppStorage("truthscan_result_view_count") private var resultViewCount = 0
+    @State private var hasRequestedReviewThisAppear = false
     @State private var stampScale: CGFloat = 2.4
     @State private var stampOpacity: Double = 0.0
     @State private var renderedShareImage: UIImage?
@@ -143,6 +147,7 @@ struct ResultView: View {
             }
             renderShareCardImage()
             AdManager.shared.showInterstitialIfEligible()
+            requestReviewIfAppropriate()
         }
         .alert(String(localized: "result.player_name.title"), isPresented: $isShowingNameAlert) {
             TextField(String(localized: "result.player_name.placeholder"), text: $playerNameDraft)
@@ -180,6 +185,17 @@ struct ResultView: View {
         let renderer = ImageRenderer(content: card)
         renderer.scale = 3.0
         renderedShareImage = renderer.uiImage
+    }
+
+    private func requestReviewIfAppropriate() {
+        guard !hasRequestedReviewThisAppear else { return }
+        hasRequestedReviewThisAppear = true
+        resultViewCount += 1
+        guard resultViewCount == 2 || resultViewCount == 6 else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2.0))
+            requestReview()
+        }
     }
 }
 
