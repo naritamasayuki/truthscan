@@ -198,4 +198,54 @@ final class PolygraphEngineTests: XCTestCase {
         try? await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertFalse(manager.isMonitoringActive)
     }
+
+    func testShareQRCodeGeneration() {
+        let qr = ShareCardHelper.generateQRCode(from: ShareCardHelper.appStoreURLString, size: 120)
+        XCTAssertNotNil(qr)
+        XCTAssertGreaterThan(qr?.size.width ?? 0, 50)
+        XCTAssertGreaterThan(qr?.size.height ?? 0, 50)
+    }
+
+    @MainActor
+    func testGroupSessionFlowAndRanking() {
+        let store = GroupSessionStore()
+        store.startSession(playerNames: ["Taro", "Hanako", ""], pack: .basic)
+        XCTAssertTrue(store.isActive)
+        XCTAssertEqual(store.currentPlayerName, "Taro")
+        XCTAssertEqual(store.progressText, "1 / 3")
+
+        let makeResult: (Int) -> PolygraphResult = { score in
+            PolygraphResult(
+                questionText: "Q",
+                agitationScore: score,
+                rank: PolygraphEngine.verdictRank(for: score),
+                baselineBPM: 70,
+                interrogationBPM: 85,
+                motionDeltaScore: 0.05,
+                voiceDeltaScore: 0.1,
+                baselineWaveform: [],
+                interrogationWaveform: [],
+                isSpicyMode: false,
+                measuredAt: Date()
+            )
+        }
+
+        store.recordResult(makeResult(25))
+        XCTAssertTrue(store.advanceToNextPlayer())
+        XCTAssertEqual(store.currentPlayerName, "Hanako")
+
+        store.recordResult(makeResult(91))
+        XCTAssertTrue(store.advanceToNextPlayer())
+
+        store.recordResult(makeResult(55))
+        XCTAssertFalse(store.advanceToNextPlayer())
+        XCTAssertTrue(store.isShowingSummary)
+
+        XCTAssertEqual(store.topLiarEntry?.playerName, "Hanako")
+        XCTAssertEqual(store.rankedEntries.map(\.result.agitationScore), [91, 55, 25])
+
+        store.endSession()
+        XCTAssertFalse(store.isActive)
+        XCTAssertTrue(store.entries.isEmpty)
+    }
 }

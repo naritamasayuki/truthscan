@@ -5,6 +5,7 @@ struct InterrogationView: View {
     @ObservedObject var engine: PolygraphEngine
     let questionText: String
     let isSpicyMode: Bool
+    var playerBadge: String? = nil
     let onCancel: () -> Void
 
     private var scoreColor: Color {
@@ -51,6 +52,16 @@ struct InterrogationView: View {
                 .clipShape(Capsule())
             }
             .padding(.horizontal)
+
+            if let playerBadge {
+                Label(playerBadge, systemImage: "person.3.fill")
+                    .font(.caption.bold())
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(Color.purple.opacity(0.16))
+                    .foregroundStyle(.purple)
+                    .clipShape(Capsule())
+            }
 
             // お題カード
             VStack(spacing: 8) {

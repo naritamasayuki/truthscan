@@ -5,6 +5,7 @@ import UIKit
 /// キャリブレーション（平常時ベースライン計測）画面
 struct CalibrationView: View {
     @ObservedObject var engine: PolygraphEngine
+    var playerBadge: String? = nil
     let onCancel: () -> Void
 
     @State private var pulseAnimation = false
@@ -33,6 +34,16 @@ struct CalibrationView: View {
                 .clipShape(Capsule())
             }
             .padding(.horizontal)
+
+            if let playerBadge {
+                Label(playerBadge, systemImage: "person.3.fill")
+                    .font(.caption.bold())
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(Color.purple.opacity(0.16))
+                    .foregroundStyle(.purple)
+                    .clipShape(Capsule())
+            }
 
             Spacer(minLength: 4)
 
