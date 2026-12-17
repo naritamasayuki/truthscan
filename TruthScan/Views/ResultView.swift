@@ -4,6 +4,9 @@ import StoreKit
 /// 判定結果画面（スタンプ演出・比較グラフ・画像シェア）
 struct ResultView: View {
     let result: PolygraphResult
+    var initialPlayerName: String? = nil
+    var groupNextButtonTitle: String? = nil
+    var onGroupNext: (() -> Void)? = nil
     let onRetry: () -> Void
     let onHome: () -> Void
 
@@ -51,6 +54,19 @@ struct ResultView: View {
 
                     // アクションボタン群
                     VStack(spacing: 12) {
+                        if let groupNextButtonTitle, let onGroupNext {
+                            Button {
+                                onGroupNext()
+                            } label: {
+                                Label(groupNextButtonTitle, systemImage: "arrow.right.circle.fill")
+                                    .font(.headline)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 14)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.purple)
+                        }
+
                         Button {
                             isShowingNameAlert = true
                         } label: {
@@ -141,7 +157,11 @@ struct ResultView: View {
                 stampOpacity = 1.0
             }
             if savedRecordID == nil {
-                let record = HistoryStore.shared.addResult(result)
+                let record = if let initialPlayerName {
+                    HistoryStore.shared.addResult(result, playerName: initialPlayerName)
+                } else {
+                    HistoryStore.shared.addResult(result)
+                }
                 savedRecordID = record.id
                 playerNameDraft = record.playerName
             }
@@ -164,23 +184,26 @@ struct ResultView: View {
 
     @MainActor
     private func renderShareCardImage() {
-        let card = ResultShareCard(result: result)
-            .overlay(alignment: .topTrailing) {
-                Text(result.rank.stampTitle)
-                    .font(.system(size: 26, weight: .black, design: .rounded))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .foregroundStyle(result.rank.color)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(result.rank.color, lineWidth: 3.5)
-                    )
-                    .rotationEffect(.degrees(-12))
-                    .padding(14)
-            }
-            .frame(width: 360)
-            .padding(12)
-            .background(Color(.systemBackground))
+        let card = VStack(spacing: 12) {
+            ResultShareCard(result: result)
+                .overlay(alignment: .topTrailing) {
+                    Text(result.rank.stampTitle)
+                        .font(.system(size: 26, weight: .black, design: .rounded))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .foregroundStyle(result.rank.color)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(result.rank.color, lineWidth: 3.5)
+                        )
+                        .rotationEffect(.degrees(-12))
+                        .padding(14)
+                }
+            SharePromoFooterView()
+        }
+        .frame(width: 360)
+        .padding(12)
+        .background(Color(.systemBackground))
 
         let renderer = ImageRenderer(content: card)
         renderer.scale = 3.0
