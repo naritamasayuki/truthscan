@@ -4,6 +4,7 @@ import SwiftUI
 struct HomeView: View {
     @StateObject private var engine = PolygraphEngine()
     @StateObject private var packStore = QuestionPackStore()
+    @StateObject private var groupStore = GroupSessionStore()
     @ObservedObject private var historyStore = HistoryStore.shared
     @ObservedObject private var adManager = AdManager.shared
     @ObservedObject private var purchaseManager = PurchaseManager.shared
@@ -13,6 +14,8 @@ struct HomeView: View {
     @State private var isShowingQuestionPicker = false
     @State private var isShowingHistorySheet = false
     @State private var isShowingPremiumSheet = false
+    @State private var isShowingGroupSetup = false
+    @State private var isShowingFeedbackSheet = false
     @State private var isShowingCustomQuestionAlert = false
     @State private var customQuestionDraft = ""
 
@@ -21,37 +24,66 @@ struct HomeView: View {
 
     var body: some View {
         Group {
-            switch engine.phase {
-            case .idle:
-                homeContent
-            case .waitingForFinger, .calibrating:
-                CalibrationView(engine: engine) {
-                    engine.cancelAll()
-                }
-            case .interrogating:
-                InterrogationView(
-                    engine: engine,
-                    questionText: selectedQuestionText,
-                    isSpicyMode: packStore.isSpicyModeEnabled
-                ) {
-                    engine.cancelAll()
-                }
-            case .completed:
-                if let result = engine.lastResult {
-                    ResultView(
-                        result: result,
-                        onRetry: {
-                            startNextQuestion()
-                        },
-                        onHome: {
-                            engine.cancelAll()
-                        }
-                    )
-                } else {
+            if groupStore.isShowingSummary {
+                GroupSummaryView(
+                    groupStore: groupStore,
+                    onPlayAgain: {
+                        groupStore.restartSameMembers()
+                        startGroupTurn()
+                    },
+                    onHome: {
+                        groupStore.endSession()
+                        engine.cancelAll()
+                    }
+                )
+            } else {
+                switch engine.phase {
+                case .idle:
+                    homeContent
+                case .waitingForFinger, .calibrating:
+                    CalibrationView(
+                        engine: engine,
+                        playerBadge: currentGroupBadge
+                    ) {
+                        groupStore.endSession()
+                        engine.cancelAll()
+                    }
+                case .interrogating:
+                    InterrogationView(
+                        engine: engine,
+                        questionText: selectedQuestionText,
+                        isSpicyMode: packStore.isSpicyModeEnabled,
+                        playerBadge: currentGroupBadge
+                    ) {
+                        groupStore.endSession()
+                        engine.cancelAll()
+                    }
+                case .completed:
+                    if let result = engine.lastResult {
+                        ResultView(
+                            result: result,
+                            initialPlayerName: groupStore.isActive ? groupStore.currentPlayerName : nil,
+                            groupNextButtonTitle: groupNextTitle,
+                            onGroupNext: groupStore.isActive ? {
+                                groupStore.recordResult(result)
+                                if groupStore.advanceToNextPlayer() {
+                                    startGroupTurn()
+                                }
+                            } : nil,
+                            onRetry: {
+                                startNextQuestion()
+                            },
+                            onHome: {
+                                groupStore.endSession()
+                                engine.cancelAll()
+                            }
+                        )
+                    } else {
+                        homeContent
+                    }
+                case .safetyStopped:
                     homeContent
                 }
-            case .safetyStopped:
-                homeContent
             }
         }
         .alert(String(localized: "safety.alert.title"), isPresented: safetyAlertBinding) {
@@ -86,6 +118,18 @@ struct HomeView: View {
         }
         .sheet(isPresented: $isShowingPremiumSheet) {
             PremiumSheetView(purchaseManager: purchaseManager)
+        }
+        .sheet(isPresented: $isShowingGroupSetup) {
+            GroupSetupSheet(
+                packStore: packStore,
+                isPremium: purchaseManager.isPremium
+            ) { names, pack in
+                groupStore.startSession(playerNames: names, pack: pack)
+                startGroupTurn()
+            }
+        }
+        .sheet(isPresented: $isShowingFeedbackSheet) {
+            FeedbackSheetView()
         }
     }
 
@@ -145,6 +189,9 @@ struct HomeView: View {
                                     .padding(.vertical, 10)
                             }
                             .buttonStyle(.bordered)
+
+                            // みんなでモード（2〜6人で順番に判定）
+                            groupModeCard
                         }
                         .padding(.horizontal)
 
@@ -391,6 +438,11 @@ struct HomeView: View {
                 Link(String(localized: "home.privacy_policy"), destination: Self.privacyPolicyURL)
                     .font(.caption2)
 
+                Button(String(localized: "feedback.title")) {
+                    isShowingFeedbackSheet = true
+                }
+                .font(.caption2)
+
                 if adManager.isPrivacyOptionsRequired {
                     Button(String(localized: "home.privacy_settings")) {
                         adManager.presentPrivacyOptionsForm()
@@ -400,6 +452,67 @@ struct HomeView: View {
             }
         }
         .padding(.top, 4)
+    }
+
+    private var groupModeCard: some View {
+        Button {
+            isShowingGroupSetup = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "person.3.fill")
+                    .font(.title3)
+                    .foregroundStyle(.purple)
+                    .frame(width: 36)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(String(localized: "group.home.card_title"))
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.primary)
+                    Text(String(localized: "group.home.card_subtitle"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold())
+                    .foregroundStyle(.purple)
+            }
+            .padding()
+            .background(
+                LinearGradient(
+                    colors: [Color.purple.opacity(0.14), Color.pink.opacity(0.08)],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(Color.purple.opacity(0.35), lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var currentGroupBadge: String? {
+        guard groupStore.isActive else { return nil }
+        return "\(groupStore.currentPlayerName) (\(groupStore.progressText))"
+    }
+
+    private var groupNextTitle: String? {
+        guard groupStore.isActive else { return nil }
+        if let nextName = groupStore.nextPlayerName {
+            return String(localized: "group.result.next_player \(nextName)")
+        }
+        return String(localized: "group.result.show_summary")
+    }
+
+    private func startGroupTurn() {
+        let q = packStore.randomQuestion(from: groupStore.selectedPack)?.text
+            ?? String(localized: "home.freetalk.default_question")
+        startMeasurement(questionText: q, pack: groupStore.selectedPack)
     }
 
     private func startMeasurement(questionText: String, pack: QuestionPackType) {
